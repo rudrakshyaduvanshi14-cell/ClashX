@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Reset password</title>
+<style>body{margin:0;padding:24px;background:#120d1f;color:#fff;font:15px Outfit,system-ui,sans-serif}main{max-width:360px;margin:0 auto}input,button{display:block;width:100%;box-sizing:border-box;min-height:48px;margin-top:12px;padding:0 16px;border:0;font:inherit}input{border-radius:16px;background:#261e3d;color:#fff}button{border-radius:999px;background:#8b5cf6;color:#fff;font-weight:600}a{color:#fff}</style></head>
+<body><main><h1>New password</h1>
+<input id="a" type="password" autocomplete="new-password" placeholder="New password (min 6 characters)" aria-label="New password">
+<input id="b" type="password" autocomplete="new-password" placeholder="Retype new password" aria-label="Retype new password">
+<button id="go" type="button">Save</button><p id="m" role="status"></p><p><a href="/">Back to log in</a></p></main>
+<script src="config.js"></script><script src="auth.js"></script>
+<script>
+var t = new URLSearchParams(location.hash.slice(1)).get("access_token");
+history.replaceState(null, "", location.pathname);
+var m = document.getElementById("m");
+if (!t) m.textContent = "This link is invalid or has expired. Request a new one from the log in screen.";
+document.getElementById("go").onclick = function () {
+  var a = document.getElementById("a").value, b = document.getElementById("b").value;
+  if (!t) return;
+  if (a.length < 6) return m.textContent = "Password must be at least 6 characters.";
+  if (a !== b) return m.textContent = "The two passwords do not match.";
+  Auth.call("/auth/v1/user", { password: a }, t, "PUT").then(function () { t = null; m.textContent = "Password updated. You can log in now."; }, function (e) { m.textContent = e.message; });
+};
+</script></body></html>

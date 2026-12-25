@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ClashX panel</title>
+<style>body{margin:0 auto;max-width:480px;padding:22px;background:#120d1f;color:#fff;font:14px Outfit,system-ui,sans-serif}input,button{box-sizing:border-box;min-height:44px;margin:4px 4px 0 0;padding:0 14px;border:0;border-radius:999px;font:inherit}input{width:100%;background:#261e3d;color:#fff}button{background:#8b5cf6;color:#fff;font-weight:600}.c{background:#1d1630;border-radius:18px;padding:14px;margin-top:8px}h2{font-size:15px;margin:22px 0 0}</style></head><body>
+<div id="in"><input id="e" type="email" placeholder="Email" aria-label="Email"><input id="p" type="password" placeholder="Password" aria-label="Password"><button id="go">Log in</button></div><div id="app"></div>
+<script src="config.js"></script><script src="auth.js"></script><script>
+var app=document.getElementById("app"),me,admin;
+function tok(){return (JSON.parse(localStorage.getItem("cx_auth"))||{}).a}
+function api(path,body,method){return Auth.call("/rest/v1/"+path,body,tok(),method)}
+function el(t,x,into){var n=document.createElement(t);if(x!=null)n.textContent=x;(into||app).appendChild(n);return n}
+function card(x){var d=el("div",null);d.className="c";el("div",x,d);return d}
+function fail(e){alert(e.message)}
+function act(d,label,ask,fn){el("button",label,d).onclick=function(){var v=[];for(var i=0;i<ask.length;i++){var a=prompt(ask[i]);if(a===null)return;v.push(a.trim())}if(!ask.length&&!confirm(label+"?"))return;fn(v).then(load,fail)}}
+function rpc(n,b){return api("rpc/"+n,b)}
+function put(k,v){return rpc("set_content",{k:k,v:v})}
+function get(k,d){return api("content?select=value&key=eq."+k).then(function(r){return r[0]?r[0].value:d})}
+function load(){
+ return Promise.all(["profiles?select=id,username,is_admin","balances?select=*","matches?select=*&order=starts_at.desc&limit=30","entries?select=*","rooms?select=*","products?select=*&order=id","orders?select=*&order=id.desc&limit=50","withdrawals?select=*&order=id.desc&limit=50"].map(function(q){return api(q)})).then(function(r){
+  var users={};r[0].forEach(function(u){users[u.id]=u.username});
+  var id=JSON.parse(atob(tok().split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub;
+  admin=r[0].some(function(u){return u.id===id&&u.is_admin});
+  app.textContent="";document.getElementById("in").hidden=true;
+  function bal(c){var b=r[1].filter(function(x){return x.user_id===id&&x.cur===c})[0];return b?b.total:0}
+  var top=card("Coins: "+bal("coin")+"   Winnings: ₹"+bal("inr"));
+  act(top,"Withdraw",["Amount (50 to 200)","UPI ID"],function(v){return rpc("request_withdraw",{amt:+v[0],to_upi:v[1]})});
+  act(top,"Log out",[],function(){Auth.signOut();location.reload();return new Promise(function(){})});
+  if(admin){act(top,"New match",["Title","Start (2026-12-31 18:00)","Slots"],function(v){return api("matches",{title:v[0],starts_at:v[1].replace(" ","T")+"+05:30",slots:+v[2]})});
+   act(top,"New product",["Name","Price ₹","Stock"],function(v){return api("products",{name:v[0],price:+v[1],stock:+v[2]})});
+   act(top,"Home moving line",["Messages, separate with |"],function(v){return put("rw_ticker",{lines:v[0].split("|").join("\n")})});
+   act(top,"Send message",["Title","Message"],function(v){return get("rw_messages",[]).then(function(a){a.push({id:Date.now().toString(36),type:"text",at:Date.now(),title:v[0],body:v[1]});return put("rw_messages",a.slice(-50))})});
+   act(top,"Set banner",["Slot: home-tour-1, home-tour-2, home-info or home-small-2","Image link (https)"],function(v){return get("rw_banners",{}).then(function(b){b[v[0]]=v[1];return put("rw_banners",b)})});
+   act(top,"Require update",["Lowest allowed version (0 turns it off)","Message to users"],function(v){return put("rw_update",{min:+v[0]||0,msg:v[1]})});
+   act(top,"Give coins",["Username","Coins","Reason"],function(v){return rpc("give_coins",{uname:v[0],amt:+v[1],why:v[2]})})}
+  el("h2","Matches (free entry)");
+  r[2].forEach(function(m){
+   var es=r[3].filter(function(x){return x.match_id===m.id}),mine=es.filter(function(x){return x.user_id===id})[0],room=r[4].filter(function(x){return x.match_id===m.id})[0];
+   var d=card(m.title+" · "+new Date(m.starts_at).toLocaleString("en-IN")+" · "+m.status);
+   if(mine)el("div","Joined"+(mine.position?" · Position "+mine.position+" · ₹"+mine.prize:"")+(room?" · Room "+room.room_id+" / "+room.room_pass:""),d);
+   else if(m.status==="upcoming")act(d,"Join",["Your game UID"],function(v){return rpc("join_match",{m:m.id,uid:v[0]})});
+   if(admin){el("div",es.map(function(x){return users[x.user_id]+" ("+x.game_uid+")"}).join(", "),d);
+    act(d,"Status",["upcoming, live, done or cancelled"],function(v){return api("matches?id=eq."+m.id,{status:v[0]},"PATCH")});
+    act(d,"Room",["Room ID","Password"],function(v){var b={room_id:v[0],room_pass:v[1]};if(room)return api("rooms?match_id=eq."+m.id,b,"PATCH");b.match_id=m.id;return api("rooms",b)});
+    act(d,"Result",["Username","Position","Prize ₹"],function(v){return rpc("set_result",{m:m.id,uname:v[0],pos:+v[1],amt:+v[2]})})}});
+  el("h2","Shop");
+  r[5].forEach(function(p){var d=card(p.name+" · ₹"+p.price+" · "+p.stock+" left");
+   act(d,"Order (cash on delivery)",["Quantity","Full address"],function(v){return rpc("place_order",{p:p.id,q:+v[0],how:"cod",addr:v[1]})});
+   act(d,"Pay with winnings",["Quantity","Full address"],function(v){return rpc("place_order",{p:p.id,q:+v[0],how:"inr",addr:v[1]})})});
+  el("h2","Orders");
+  r[6].forEach(function(o){var d=card("#"+o.id+" · ₹"+o.total+" · "+o.pay+" · "+o.status+(admin?" · "+users[o.user_id]+" · "+o.address:""));
+   if(admin&&o.status!=="cancelled"&&o.status!=="delivered")act(d,"Update",["shipped, delivered or cancelled"],function(v){return rpc("set_order",{o:o.id,s:v[0]})})});
+  el("h2","Withdrawals");
+  r[7].forEach(function(w){var d=card("₹"+w.amount+" · "+w.status+(admin?" · "+users[w.user_id]+" · "+w.upi:""));
+   if(admin&&w.status==="requested"){act(d,"Mark paid",[],function(){return rpc("decide_withdraw",{w:w.id,paid:true})});act(d,"Reject",[],function(){return rpc("decide_withdraw",{w:w.id,paid:false})})}});
+ });
+}
+document.getElementById("go").onclick=function(){Auth.signIn(document.getElementById("e").value.trim(),document.getElementById("p").value).then(load).catch(fail)};
+if(tok())Auth.check(function(){location.reload()}).then(load).catch(fail);
+</script></body></html>
